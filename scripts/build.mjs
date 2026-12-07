@@ -37,6 +37,10 @@ E.moments = (E.moments || []).filter((m) => {
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const fr = (t) => Math.round(t * FPS) / FPS;
+// a timeline position that fires ON the frame t falls in: the frame's time, cut down (not rounded) to 4 decimals.
+// r3(6.6667) = 6.667 is later than frame 200 (6.66667 s), so a zoom flip written that way lands one frame after
+// the cut it must hide (measured on a real clip)
+const onFrame = (t) => Math.floor(fr(t) * 1e4) / 1e4;
 
 // ---------- look ----------
 const FONTS = { "Rubik": ["Rubik.ttf", "300 900", 900, 800], "Secular One": ["SecularOne.ttf", "400", 400, 400], "Heebo": ["Heebo.ttf", "100 900", 900, 800] };
@@ -120,10 +124,13 @@ const cuts = (info.cut_points || []).filter((t) => t > 0.3 && t < DUR - 0.2);
 const cam = []; // [time, scale, dur, ease]
 let base = 1.0;
 if (hook) cam.push([0, 1.0, 0], [0.001, 1.06, Math.max(0.5, hook.end - 0.05), "none"]);
-let flip = hook ? 1 : 0;
+let flip = hook ? 1 : 0, lastFlip = -1;
+// a shot shorter than MIN_SHOT gets no zoom flip of its own: flipping in and straight back out reads as a flicker
+const MIN_SHOT = 0.5;
 for (const t of cuts) {
   if (hook && t < hook.end) continue;
-  flip ^= 1; base = flip ? 1.09 : 1.0;
+  if (lastFlip >= 0 && t - lastFlip < MIN_SHOT) continue;
+  flip ^= 1; base = flip ? 1.09 : 1.0; lastFlip = t;
   cam.push([t, base, 0]);
 }
 const camAt = (t) => { let s = 1; for (const [ct, sc] of cam) if (ct <= t) s = sc; return s; };
@@ -386,7 +393,7 @@ if (E.music?.file) {
 const js = [];
 js.push(`const tl = gsap.timeline({ paused: true });`);
 js.push(`gsap.set("#cam", { scale: 1, transformOrigin: "${(face.x * 100).toFixed(1)}% ${(face.y * 100).toFixed(1)}%" });`);
-for (const [t, s, d, ease] of cam) js.push(d ? `tl.to("#cam", { scale: ${s}, duration: ${r3(d)}, ease: "${ease || "power2.out"}" }, ${r3(t)});` : `tl.set("#cam", { scale: ${s} }, ${r3(t)});`);
+for (const [t, s, d, ease] of cam) js.push(d ? `tl.to("#cam", { scale: ${s}, duration: ${r3(d)}, ease: "${ease || "power2.out"}" }, ${onFrame(t)});` : `tl.set("#cam", { scale: ${s} }, ${onFrame(t)});`);
 if (hook) js.push(`tl.fromTo("#hook .plate", { scale: 0.55, opacity: 0, rotation: -3 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.42, ease: "back.out(2.2)" }, ${r3(hook.start)});`,
   `tl.to("#hook .plate", { scale: 0.92, opacity: 0, duration: 0.14, ease: "power2.in" }, ${r3(hook.end - 0.14)});`);
 for (const b of behind) js.push(`tl.fromTo("#bh${b.j} .behind-in", { yPercent: 55, opacity: 0, scale: 0.86 }, { yPercent: 0, opacity: 1, scale: 1, duration: 0.42, ease: "power4.out", stagger: 0.06 }, ${r3(b.start)});`,

@@ -7,10 +7,13 @@
 //
 // Each edge of a removed range snaps to the nearest real gap in the sound (within 0.35 s), so no word is clipped.
 // Updates assets/video.mp4, work/words.json, work/transcript.txt and work/info.json (duration, cut points).
+// Then listens again around each junction (the local model) and prints what is heard there: read it.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { transcribeWords, mergeHeard } from "./transcribe.mjs";
+import { joinFilter } from "./cut.mjs";
 
 const P = resolve(process.argv[2] || ".");
 const argv = process.argv.slice(3);
@@ -48,16 +51,26 @@ if (opt("--words")) {
 } else { console.error("usage: node trim.mjs <project-dir> --words 85-92 | --time 35.6-39.3 | --undo"); process.exit(2); }
 
 // snap each edge to the middle of the nearest quiet gap
-const quiet = [];
+const quiet = [], quietSpans = [];
 {
   const log = spawnSync("ffmpeg", ["-hide_banner", "-i", video, "-af", "silencedetect=noise=-32dB:d=0.06", "-f", "null", "-"], { encoding: "utf8" }).stderr || "";
   let s = null;
   for (const line of log.split("\n")) {
     const a = line.match(/silence_start: (-?[\d.]+)/); if (a) s = Math.max(0, Number(a[1]));
-    const b = line.match(/silence_end: ([\d.]+)/); if (b && s != null) { quiet.push((s + Number(b[1])) / 2); s = null; }
+    const b = line.match(/silence_end: ([\d.]+)/); if (b && s != null) { quiet.push((s + Number(b[1])) / 2); quietSpans.push([s, Number(b[1])]); s = null; }
   }
 }
-const snap = (t) => { let best = t, d = 0.35; for (const q of quiet) if (Math.abs(q - t) < d) { d = Math.abs(q - t); best = q; } return best; };
+// an existing cut a few frames away wins: otherwise a sliver of 2-3 frames is left between that cut and the
+// new junction, and it plays as a flicker
+const oldCuts = info.cut_points || [];
+const snap = (t) => {
+  // (only when moving the edge there never takes a sound with it: the whole stretch between the two is one
+  // silence, or the cut sits in silence and no word starts between them)
+  const quietOver = (x, y) => quietSpans.some(([a, b]) => x >= a - 0.01 && y <= b + 0.01);
+  for (const c of oldCuts) if (Math.abs(c - t) <= 0.25 && (quietOver(Math.min(c, t), Math.max(c, t)) ||
+    (quietOver(c, c) && !words.some((w) => w.s > Math.min(c, t) && w.s < Math.max(c, t))))) return c;
+  let best = t, d = 0.35; for (const q of quiet) if (Math.abs(q - t) < d) { d = Math.abs(q - t); best = q; } return best;
+};
 ranges = ranges.map(([a, b]) => [a <= 0.05 ? 0 : fr(snap(a)), b >= DUR - 0.05 ? DUR : fr(snap(b))]).filter(([a, b]) => b - a >= 2 / FPS).sort((x, y) => x[0] - y[0]);
 if (!ranges.length) { console.error("Nothing to remove."); process.exit(2); }
 
@@ -68,10 +81,8 @@ if (DUR - t > 1 / FPS) keep.push([t, DUR]);
 
 if (!existsSync(backup)) { copyFileSync(video, backup); writeFileSync(work("trim_before.json"), JSON.stringify({ words, info })); }
 const tmp = work("trim_tmp.mp4");
-const parts = keep.map(([a, b], i) => `[0:v]trim=${a.toFixed(4)}:${b.toFixed(4)},setpts=PTS-STARTPTS[v${i}];` +
-  `[0:a]atrim=${a.toFixed(4)}:${b.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.005,afade=t=out:st=${Math.max(0, b - a - 0.005).toFixed(4)}:d=0.005[a${i}]`).join(";");
-const cat = keep.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${keep.length}:v=1:a=1[v][a]`;
-ff(["-i", video, "-filter_complex", `${parts};${cat}`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "15",
+const { filter } = joinFilter(keep, FPS);
+ff(["-i", video, "-filter_complex", filter, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "15",
   "-pix_fmt", "yuv420p", "-r", String(FPS), "-c:a", "aac", "-b:a", "256k", "-ar", "48000", tmp]);
 copyFileSync(tmp, video);
 
@@ -80,6 +91,24 @@ const removedBefore = (x) => ranges.reduce((acc, [a, b]) => acc + (x >= b ? b - 
 const inside = (x) => ranges.some(([a, b]) => x >= a && x < b);
 words = words.filter((w) => !inside(w.s)).map((w) => ({ ...w, s: +(w.s - removedBefore(w.s)).toFixed(3), e: +(w.e - removedBefore(w.e)).toFixed(3) }));
 const newDur = +keep.reduce((acc, [a, b]) => acc + b - a, 0).toFixed(3);
+
+// Listen again around every junction. The transcript can merge a repeated phrase into one ("go here, go here"
+// becomes one "go here"), so a cut through it can leave sound with no words. Words heard there now fill that
+// hole, and the junction text is printed for a check by ear.
+const junctions = joinFilter(keep, FPS).cuts;
+const heard = [];
+for (const j of junctions) {
+  const A = Math.max(0, j - 2.6), B = Math.min(newDur, j + 2.6), inA = A + (A > 0 ? 0.6 : 0), inB = B - (B < newDur ? 0.6 : 0);
+  try {
+    const fresh = transcribeWords(video, { tmpBase: work("junction"), lang: info.lang || "he", start: A, dur: B - A }).filter((w) => w.s >= inA && w.s < inB);
+    words = mergeHeard(words, fresh, j, inA, inB);
+    heard.push({ at: j, text: words.filter((w) => w.s >= j - 2.2 && w.s < j + 2.2).map((w) => w.w).join(" ") });
+  } catch (e) { heard.push({ at: j, text: null, note: "could not listen again: " + String(e.message).split("\n")[0] }); }
+}
+// a junction sits in silence, so no word starts in the last moment before it: a start there is a timing error of
+// the short listen (measured ~0.1 s early). Put it on the junction, so its caption changes with the picture.
+for (const j of junctions) for (const w of words) if (w.s >= j - 0.15 && w.s < j) w.s = +(j + 0.03).toFixed(3);
+for (let i = 0; i < words.length; i++) words[i].e = +(i + 1 < words.length ? Math.min(words[i + 1].s, words[i].s + 1.2) : Math.min(newDur, words[i].s + 0.8)).toFixed(3);
 const cuts = new Set((info.cut_points || []).filter((c) => !inside(c)).map((c) => fr(c - removedBefore(c))));
 let acc = 0; keep.forEach(([a, b], i) => { acc += b - a; if (i < keep.length - 1) cuts.add(fr(acc)); });
 info.cut_points = [...cuts].filter((c) => c > 0 && c < newDur).sort((a, b) => a - b);
@@ -87,4 +116,5 @@ info.duration = newDur; info.words = words.length; info.text = words.map((w) => 
 writeFileSync(work("words.json"), JSON.stringify(words));
 writeFileSync(work("info.json"), JSON.stringify(info, null, 1));
 writeTranscript(words);
-console.log(JSON.stringify({ removed: ranges.map(([a, b]) => [+a.toFixed(2), +b.toFixed(2)]), removed_s: +(DUR - newDur).toFixed(2), duration: newDur, words: words.length, undo: "node trim.mjs <project-dir> --undo" }));
+console.log(JSON.stringify({ removed: ranges.map(([a, b]) => [+a.toFixed(2), +b.toFixed(2)]), removed_s: +(DUR - newDur).toFixed(2), duration: newDur, words: words.length,
+  junctions: heard, check: "read every junction text: it must be whole words and one take only", undo: "node trim.mjs <project-dir> --undo" }, null, 1));

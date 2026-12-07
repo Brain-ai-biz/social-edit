@@ -19,13 +19,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { HE_MODEL, whisperBin } from "./doctor.mjs";
+import { transcribeWords, fillHoles } from "./transcribe.mjs";
 import { headFromCutout } from "./head.mjs";
 import { npxRun } from "./npx.mjs";
+import { joinFilter } from "./cut.mjs";
 
 const FPS = 30, W = 1080, H = 1920;
 const SIL_DB = -30, SIL_MIN = 0.25, KEEP_AFTER = 0.12, KEEP_BEFORE = 0.06;
-const DTW_LAG = 0.13; // ivrit large-v3-turbo DTW times land ~130 ms late, measured against Scribe and silence edges
-const UPPER = new Set(["ai", "mcp", "api", "gpt", "ui", "ux", "seo", "crm", "pdf", "ceo", "llm", "sdk", "cli", "url", "ios", "pc"]);
 
 const argv = process.argv.slice(2);
 const input = argv.find((a) => !a.startsWith("--"));
@@ -44,7 +44,6 @@ function probe(file) {
   const j = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", file], { encoding: "utf8" }));
   return { dur: Number(j.format.duration), v: j.streams.find((s) => s.codec_type === "video"), a: j.streams.find((s) => s.codec_type === "audio") };
 }
-const fr = (t) => Math.round(t * FPS) / FPS;
 
 // 1. normalize: honour phone rotation, fill 9:16, constant 30 fps, clean audio track.
 say("1/4 normalizing to 1080x1920 @ 30 fps");
@@ -88,56 +87,26 @@ const video = join(OUT, "assets", "video.mp4");
 if (keep.length === 1 && keep[0][0] === 0 && Math.abs(keep[0][1] - n.dur) < 1e-3) {
   ff(["-i", norm, "-c", "copy", video]);
 } else {
-  const parts = keep.map(([a, b], i) => {
-    const d = (b - a).toFixed(4), fo = Math.max(0, b - a - 0.005).toFixed(4);
-    return `[0:v]trim=${a.toFixed(4)}:${b.toFixed(4)},setpts=PTS-STARTPTS[v${i}];` +
-      `[0:a]atrim=${a.toFixed(4)}:${b.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.005,afade=t=out:st=${fo}:d=0.005[a${i}]`;
-  }).join(";");
-  const cat = keep.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${keep.length}:v=1:a=1[v][a]`;
-  ff(["-i", norm, "-filter_complex", `${parts};${cat}`, "-map", "[v]", "-map", "[a]",
+  const { filter } = joinFilter(keep, FPS);
+  ff(["-i", norm, "-filter_complex", filter, "-map", "[v]", "-map", "[a]",
     "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p", "-r", String(FPS),
     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", video]);
 }
 const cutDur = probe(video).dur;
-const cutPoints = []; let acc = 0;
-keep.forEach(([a, b], i) => { acc += b - a; if (i < keep.length - 1) cutPoints.push(fr(acc)); });
+const cutPoints = joinFilter(keep, FPS).cuts; // exact to the frame (see cut.mjs)
 writeFileSync(work("cuts.json"), JSON.stringify({ fps: FPS, keep, cut_points: cutPoints, silences }, null, 1));
 
 // 4. transcribe the CUT audio with the Hebrew model, word timing from DTW
 say("4/4 transcribing (ivrit-ai Hebrew model, local)");
-const bin = whisperBin();
-if (!bin || !existsSync(HE_MODEL)) { console.error("Hebrew transcription is not set up. Run: node doctor.mjs (and --install after the user agrees)."); process.exit(4); }
-const wav = work("audio16.wav");
-ff(["-i", video, "-vn", "-ac", "1", "-ar", "16000", wav]);
+if (!whisperBin() || !existsSync(HE_MODEL)) { console.error("Hebrew transcription is not set up. Run: node doctor.mjs (and --install after the user agrees)."); process.exit(4); }
 const lang = opt("--lang", "he");
-try {
-  execFileSync(bin, ["-m", HE_MODEL, "-f", wav, "-l", lang, "-nfa", "-dtw", "large.v3.turbo", "-ojf", "-of", work("whisper"), "-np"], { stdio: ["ignore", "ignore", "pipe"] });
-} catch (e) {
-  console.error(String(e.stderr || e.message).split("\n").slice(-8).join("\n"));
-  console.error("Transcription failed. If it mentions an unknown option (-nfa / -dtw), whisper.cpp is too old: update it (brew upgrade whisper-cpp).");
-  process.exit(5);
-}
-const tr = JSON.parse(readFileSync(work("whisper.json"), "utf8"));
-const words = [];
-for (const seg of tr.transcription || []) {
-  let first = true;
-  for (const t of seg.tokens || []) {
-    const tx = t.text || "";
-    if (/^\[_|^<\|/.test(tx.trim()) || !tx.trim()) continue;
-    const st = (t.t_dtw != null && t.t_dtw >= 0 ? t.t_dtw : t.offsets?.from / 10) / 100;
-    const punct = /^[.,!?;:…"'״׳)\]]+$/.test(tx.trim());
-    if (punct && !words.length) continue; // a transcript that starts with punctuation
-    if (!punct && (tx.startsWith(" ") || first || !words.length)) words.push({ w: tx.trim(), s: st });
-    else words[words.length - 1].w += tx.trim();
-    first = false;
-  }
-}
-for (let i = 0; i < words.length; i++) {
-  const w = words[i];
-  w.s = Math.max(0, +(w.s - DTW_LAG).toFixed(3));
-  const bare = w.w.replace(/[^\p{L}\p{N}]/gu, "");
-  if (UPPER.has(bare.toLowerCase()) && /^[a-z]+$/i.test(bare)) w.w = w.w.replace(bare, bare.toUpperCase());
-}
+let words;
+try { words = transcribeWords(video, { tmpBase: work("whisper"), lang }); }
+catch (e) { console.error(String(e.message)); console.error("Transcription failed."); process.exit(5); }
+// speech with no words under it (whisper can drop a phrase at its 30 s seam): listen to those stretches again
+const holes = fillHoles(video, words, { tmpBase: work("hole"), lang, dur: cutDur });
+words = holes.words;
+if (holes.filled.length) say(`   heard again where words were missing: ${holes.filled.map((f) => f.at + "s").join(", ")}`);
 for (let i = 0; i < words.length; i++) words[i].e = +(i + 1 < words.length ? Math.min(words[i + 1].s, words[i].s + 1.2) : Math.min(cutDur, words[i].s + 0.8)).toFixed(3);
 writeFileSync(work("words.json"), JSON.stringify(words, null, 0));
 // the same words, one per line with their index and start time: what edit.json points at (emphasis, fix_index, drop_words)
@@ -161,6 +130,6 @@ const info = {
   text: words.map((w) => w.w).join(" "),
 };
 writeFileSync(work("info.json"), JSON.stringify(info, null, 1));
-rmSync(norm); rmSync(wav);
-console.log(JSON.stringify({ project: OUT, duration: info.duration, removed_s: +(n.dur - cutDur).toFixed(2), cuts: cutPoints.length, words: words.length, face, was_landscape: wasLandscape }, null, 1));
+rmSync(norm); rmSync(work("whisper.wav"), { force: true });
+console.log(JSON.stringify({ project: OUT, duration: info.duration, removed_s: +(n.dur - cutDur).toFixed(2), cuts: cutPoints.length, words: words.length, refilled: holes.filled, face, was_landscape: wasLandscape }, null, 1));
 if (wasLandscape) say("NOTE: the clip was horizontal and got center-cropped to 9:16. Check the framing in the first snapshot.");
