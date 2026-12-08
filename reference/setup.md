@@ -1,14 +1,22 @@
 # התקנה לפי מערכת הפעלה
 
-`doctor.mjs --install` עושה הכול לבד ב-Mac עם Homebrew. בשאר המקרים, לפי הטבלה. אחרי כל התקנה מריצים שוב `node scripts/doctor.mjs` עד READY.
+`doctor.mjs --install` עושה הכול לבד ב-Mac עם Homebrew וב-Windows עם winget. ב-Linux, לפי הטבלה. אחרי כל התקנה מריצים שוב `node scripts/doctor.mjs` עד READY. מי עושה מה (הטרמינל, הדפדפן, שליטה במחשב): `reference/hands.md`.
 
 | רכיב | Mac | Windows | Linux |
 |---|---|---|---|
-| Node 22+ | `brew install node` | nodejs.org (LTS) | nodejs.org / nvm |
-| ffmpeg | `brew install ffmpeg` | `winget install Gyan.FFmpeg` | `sudo apt install ffmpeg` |
+| Node 22+ | `brew install node` | `winget install OpenJS.NodeJS.LTS` (קלוד מריץ) | nodejs.org / nvm |
+| ffmpeg | `brew install ffmpeg` | `winget install Gyan.FFmpeg` (אוטומטי) | `sudo apt install ffmpeg` |
 | HyperFrames + צלילים | `npx skills add heygen-com/hyperframes -g -a claude-code` | אותו דבר | אותו דבר |
-| whisper.cpp | `brew install whisper-cpp` | קובץ ההרצה מ-github.com/ggml-org/whisper.cpp/releases, ו-`whisper-cli.exe` ב-PATH | לבנות מהמקור (cmake), `whisper-cli` ב-PATH |
+| whisper.cpp | `brew install whisper-cpp` | אוטומטי: גרסה b5907 מ-github.com/ggml-org/whisper.cpp, נבדקת מול sha256, נפרסת ב-`~/.social-edit/bin`; ואם חסר, גם Visual C++ Runtime דרך winget | לבנות מהמקור (cmake), `whisper-cli` ב-PATH |
 | המודל העברי | `doctor.mjs --install` (כל מערכת) | אותו דבר | אותו דבר |
+
+## Windows: מה קורה מאחורי הקלעים
+
+- **winget** מגיע עם Windows 10/11 (App Installer). אם הוא חסר: Microsoft Store, ‏App Installer.
+- **PATH:** מה ש-winget מתקין נכנס ל-PATH רק בטרמינל חדש. הסקריפטים מוסיפים לבד את התיקיות של winget, של Node ושל whisper (`scripts/env.mjs`), כך שאין צורך לפתוח טרמינל מחדש.
+- **whisper.cpp:** ב-x64 הגרסה עם OpenBLAS (כ-22MB, מהירה יותר על מעבד), ב-ARM הגרסה הרגילה (כ-5MB). אם הקובץ שירד לא תואם את טביעת האצבע הקבועה, הוא נמחק ולא נפרס.
+- **Visual C++ Runtime:** הקבצים של whisper.cpp צריכים אותו. ברוב המחשבים הוא כבר קיים. אם לא, ה-doctor מתקין אותו דרך winget, ו-Windows שואל אם לאפשר.
+- **הטרמינל של Claude Code ב-Windows** הוא Git Bash. פקודות `node`, ‏`find` ו-`start` עובדות בו כרגיל.
 
 ## המודל העברי
 
@@ -31,4 +39,4 @@
 
 ## נבדק על
 
-macOS (Apple Silicon), Node 24, ffmpeg 7, HyperFrames 0.10.20, whisper.cpp מ-Homebrew. ב-Windows ו-Linux ההוראות נכונות לפי התיעוד של כל כלי, אבל הסקיל לא הורץ שם מקצה לקצה.
+macOS (Apple Silicon), Node 24, ffmpeg 7, HyperFrames 0.10.20, whisper.cpp מ-Homebrew. ב-Windows נבדקו על המק: ההורדה של whisper.cpp, ההתאמה ל-sha256, הפריסה, ורשימת התלויות של הקובץ. הסקיל עצמו לא הורץ על Windows ועל Linux מקצה לקצה.

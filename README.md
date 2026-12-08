@@ -38,15 +38,19 @@ git clone https://github.com/Brain-ai-biz/social-edit ~/.claude/skills/social-ed
 
 3. פותחים שיחה חדשה ב-Claude Code ואומרים: **"תערוך לי את הסרטון"** (או `/social-edit`), וגוררים את הקובץ.
 
-בפעם הראשונה הסקיל בודק מה מותקן אצלך ומציע להתקין את מה שחסר, **רק אחרי שתאשר/י**: ffmpeg, HyperFrames, whisper.cpp והמודל העברי (כ-1.6GB, פעם אחת).
+בפעם הראשונה הסקיל בודק מה מותקן אצלך ומציע להתקין את מה שחסר, **רק אחרי שתאשר/י**: ffmpeg, HyperFrames, whisper.cpp והמודל העברי (כ-1.6GB, פעם אחת). אחרי האישור Claude מתקין הכול בעצמו: במק דרך Homebrew, ב-Windows דרך winget.
+
+## Claude עושה, את/ה מאשר/ת
+
+הסקיל בנוי כך ש-Claude עושה כמה שיותר בעצמו: מתקין, מוצא את הסרטון בתיקיות, ומביא לוגו או תמונה מהאתר הרשמי של מה שמוזכר. הוא עובד לפי הסדר: הטרמינל, אחריו הדפדפן דרך [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn), ורק בסוף שליטה במחשב (computer use). אם התוסף לכרום חסר, הוא מדריך להתקין אותו פעם אחת וממשיך. רק נשאר לך: לאשר את חלון ההרשאה של Windows, להתחבר ולשלם, כשצריך.
 
 ## האם זה יעבוד אצלי?
 
 | | מצב |
 |---|---|
 | Mac (Apple Silicon) | ✅ נבדק מקצה לקצה, ההתקנה אוטומטית (עם Homebrew) |
-| Windows | 🟡 ההוראות בקובץ `reference/setup.md`, התקנה ידנית, לא נבדק בהרצה מלאה |
-| Linux | 🟡 כמו Windows |
+| Windows | 🟡 ההתקנה אוטומטית (winget, ו-whisper.cpp בגרסה קבועה שנבדקת מול sha256). עוד לא הורץ מקצה לקצה על מחשב Windows |
+| Linux | 🟡 התקנה ידנית לפי `reference/setup.md`, לא נבדק בהרצה מלאה |
 | סרטון באנגלית | 🟡 עובד עם `--lang en`, אבל המודל אומן על עברית: כדאי לעבור על הכתוביות |
 | סרטון אופקי | 🟡 נחתך למרכז ל-9:16, כדאי לבדוק בטיוטה |
 | סרטון בלי דיבור | ❌ הסקיל בנוי לסרטון שבו מדברים |
@@ -61,7 +65,8 @@ git clone https://github.com/Brain-ai-biz/social-edit ~/.claude/skills/social-ed
 social-edit/
 ├── SKILL.md              # ההוראות ל-Claude: 5 שלבים, 3 עצירות, איך לאמן
 ├── scripts/
-│   ├── doctor.mjs        # בדיקת כלים + התקנה באישור
+│   ├── doctor.mjs        # בדיקת כלים + התקנה באישור (Homebrew במק, winget ב-Windows)
+│   ├── env.mjs           # PATH שמוצא כלים שהותקנו הרגע, והרצה בטוחה דרך cmd ב-Windows
 │   ├── prep.mjs          # חיתוך שתיקות, תמלול, איתור הראש
 │   ├── build.mjs         # edit.json → פרויקט HyperFrames (כל הטעם יושב כאן)
 │   ├── trim.mjs          # הסרת טייקים כפולים, והאזנה חוזרת לכל תפר
@@ -72,7 +77,7 @@ social-edit/
 │   ├── transcribe.mjs    # תמלול עברי מקומי עם זמן לכל מילה
 │   ├── cut.mjs           # חיבור קטעים לפי מספר פריים, כך שכל חיתוך מדויק לפריים
 │   └── npx.mjs           # הרצת HyperFrames זהה במק ובווינדוס (גרסה נעולה)
-├── reference/            # רעיונות, קטלוג אלמנטים, טעם, סאונד, בדיקה, התקנה
+├── reference/            # רעיונות, קטלוג אלמנטים, טעם, סאונד, בדיקה, התקנה, "הידיים" (מה Claude עושה בעצמו)
 └── assets/fonts/         # Rubik, Heebo, Secular One (רישיון OFL)
 ```
 
