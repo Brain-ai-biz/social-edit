@@ -21,7 +21,7 @@
 
 ## התקנה
 
-1. צריך [Claude Code](https://claude.com/claude-code) מותקן.
+1. פותחים את Claude Code: באפליקציית Claude למחשב (לשונית Code), או ב-VS Code עם התוסף של Claude.
 2. מדביקים ל-Claude את ההודעה הזו:
 
 ```text
@@ -30,19 +30,13 @@
 (node ~/.claude/skills/social-edit/scripts/doctor.mjs) ותגיד לי מה חסר. אל תתקין כלום בלי לשאול אותי.
 ```
 
-או ידנית, בטרמינל:
-
-```bash
-git clone https://github.com/Brain-ai-biz/social-edit ~/.claude/skills/social-edit
-```
-
 3. פותחים שיחה חדשה ב-Claude Code ואומרים: **"תערוך לי את הסרטון"** (או `/social-edit`), וגוררים את הקובץ.
 
 בפעם הראשונה הסקיל בודק מה מותקן אצלך ומציע להתקין את מה שחסר, **רק אחרי שתאשר/י**: ffmpeg, HyperFrames, whisper.cpp והמודל העברי (כ-1.6GB, פעם אחת). אחרי האישור Claude מתקין הכול בעצמו: במק דרך Homebrew, ב-Windows דרך winget.
 
 ## Claude עושה, את/ה מאשר/ת
 
-הסקיל בנוי כך ש-Claude עושה כמה שיותר בעצמו: מתקין, מוצא את הסרטון בתיקיות, ומביא לוגו או תמונה מהאתר הרשמי של מה שמוזכר. הוא עובד לפי הסדר: הטרמינל, אחריו הדפדפן דרך [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn), ורק בסוף שליטה במחשב (computer use). אם התוסף לכרום חסר, הוא מדריך להתקין אותו פעם אחת וממשיך. רק נשאר לך: לאשר את חלון ההרשאה של Windows, להתחבר ולשלם, כשצריך.
+הסקיל בנוי כך ש-Claude עושה כמה שיותר בעצמו: מתקין, מוצא את הסרטון בתיקיות, ומביא לוגו או תמונה מהאתר הרשמי של מה שמוזכר. אין צורך לפתוח טרמינל או להקליד פקודה: Claude מריץ הכול בעצמו. הכלי החשוב ביותר הוא התוסף [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn): איתו Claude מביא בעצמו מה שצריך מאתרים. אם הוא חסר, Claude יעצור, יסביר למה כדאי, ויפתח לך את דף ההתקנה (שתי דקות). רק נשאר לך: לאשר את חלון ההרשאה של Windows, להתחבר ולשלם, כשצריך.
 
 ## האם זה יעבוד אצלי?
 
